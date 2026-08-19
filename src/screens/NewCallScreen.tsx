@@ -10,12 +10,15 @@ import {
 	View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
 
 export default function NewCallScreen() {
 	// Estados: "caixinhas" que guardam o que o usuário digita ou a foto que
 	// escolhe
 	const [description, setDescription] = useState('');
 	const [photoUri, setPhotoUri] = useState<string | null>(null);
+	const [address, setAddress] = useState<string | null>(null);
+	const [loadingLocation, setLoadingLocation] = useState(false);
 
 	// Função para tirar foto com a câmera
 	async function handleTakePhoto() {
@@ -58,6 +61,49 @@ export default function NewCallScreen() {
 		}
 	}
 
+	async function handleGetLocation() {
+		// 1. Pede permissão de localização em primeiro plano
+		const permission = await Location.requestForegroundPermissionsAsync();
+
+		if (!permission.granted) {
+			Alert.alert('Permissão negada', 'Precisamos da localização para o check-in.');
+			return;
+		}
+
+		setLoadingLocation(true);
+
+		try {
+			// 2. Verifica se o GPS do aparelho está ligado
+			const gpsAtivo = await Location.hasServicesEnabledAsync();
+			if (!gpsAtivo) {
+				Alert.alert('GPS desligado', 'Ative a localização do aparelho e tente novamente.');
+				return;
+			}
+
+			// 3. Captura latitude e longitude atuais
+			const position = await Location.getCurrentPositionAsync({
+				accuracy: Location.Accuracy.Balanced,
+			});
+
+			// 4. Reverse Geocoding: transforma coordenadas em endereço legível
+			const [local] = await Location.reverseGeocodeAsync({
+				latitude: position.coords.latitude,
+				longitude: position.coords.longitude,
+			});
+
+			if (local) {
+				const enderecoFormatado = `${local.street ?? 'Endereço não identificado'}, ${local.city ?? ''} - ${local.region ?? ''}`;
+				setAddress(enderecoFormatado);
+			} else {
+				setAddress('Endereço não encontrado para esta coordenada.');
+			}
+		} catch (error) {
+			Alert.alert('Erro', 'Não foi possível obter a localização. Tente novamente.');
+		} finally {
+			setLoadingLocation(false);
+		}
+	}
+
 	return (
 		<ScrollView style={styles.screen} contentContainerStyle={styles.content}>
 			<Text style={styles.title}>Novo Chamado</Text>
@@ -85,6 +131,26 @@ export default function NewCallScreen() {
 					<Text style={styles.placeholderText}>Nenhuma foto anexada</Text>
 				</View>
 			)}
+
+			<Text style={styles.label}>Localização do chamado</Text>
+
+			{loadingLocation ? (
+				<Text style={styles.placeholderText}>Buscando localização...</Text>
+			) : address ? (
+				<Text style={styles.addressText}>{address}</Text>
+			) : (
+				<Text style={styles.placeholderText}>Nenhuma localização registrada</Text>
+			)}
+
+			<TouchableOpacity
+				style={[styles.button, styles.locationButton]}
+				onPress={handleGetLocation}
+				disabled={loadingLocation}
+			>
+				<Text style={styles.buttonText}>
+					{loadingLocation ? 'Buscando...' : 'Registrar localização'}
+				</Text>
+			</TouchableOpacity>
 
 			<View style={styles.buttonRow}>
 				<TouchableOpacity style={[styles.button, styles.cameraButton]} onPress={handleTakePhoto}>
@@ -206,4 +272,14 @@ const styles = StyleSheet.create({
 		color: '#fff',
 		fontWeight: 'bold',
 	},
+	addressText: { 
+		fontSize: 14,
+		 color: '#333',
+		  marginBottom: 8 
+	},
+	locationButton: { 
+		backgroundColor: '#00695c',
+		 marginBottom: 16 
+	},
+
 });
